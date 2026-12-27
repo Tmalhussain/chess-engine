@@ -1,5 +1,6 @@
 import chess
-ai_color=None
+
+
 mg_pawn_table = [
       0,   0,   0,   0,   0,   0,  0,   0,
      98, 134,  61,  95,  68, 126, 34, -11,
@@ -152,37 +153,48 @@ phase_inc = {chess.PAWN: 0, chess.KNIGHT: 1, chess.BISHOP: 1,
 MATE = 100000
 
 
+# Fold material and orientation into lookups once, outside the search loop.
+def _scores(table, values, color, piece):
+    return tuple(values[piece] + table[piece][sq ^ 56 if color else sq]
+                 for sq in chess.SQUARES)
+
+
+_LOOKUPS = [
+    (color, piece, 1 if color else -1, phase_inc[piece],
+     _scores(mg_tables, mg_value, color, piece),
+     _scores(eg_tables, eg_value, color, piece))
+    for color in chess.COLORS for piece in chess.PIECE_TYPES
+]
+
+
+def static_eval(board: chess.Board) -> int:
+    """Tapered material and piece-square values, positive for White."""
+    mg = eg = phase = 0
+    for color, piece, sign, weight, middle, end in _LOOKUPS:
+        squares = board.pieces_mask(piece, color)
+        phase += weight * squares.bit_count()
+        for square in chess.scan_forward(squares):
+            mg += sign * middle[square]
+            eg += sign * end[square]
+    phase = min(phase, 24)
+    value = mg * phase + eg * (24 - phase)
+    # Round toward zero so swapping colors exactly negates the evaluation.
+    return value // 24 if value >= 0 else -((-value) // 24)
+
+
 def game_checkmate(board):
     return board.is_checkmate()
 
 
 def game_draw(board):
-    return board.is_stalemate() or board.is_insufficient_material()
-
-
-def static_eval(board: chess.Board):
-    mg = 0
-    eg = 0
-    phase = 0
-    for square, piece in board.piece_map().items():
-        pt = piece.piece_type
-        if piece.color == chess.WHITE:
-            idx = square ^ 56
-            mg += mg_value[pt] + mg_tables[pt][idx]
-            eg += eg_value[pt] + eg_tables[pt][idx]
-        else:
-            mg -= mg_value[pt] + mg_tables[pt][square]
-            eg -= eg_value[pt] + eg_tables[pt][square]
-        phase += phase_inc[pt]
-
-    mg_phase = phase if phase < 24 else 24
-    eg_phase = 24 - mg_phase
-    return (mg * mg_phase + eg * eg_phase) // 24
+    outcome = board.outcome()
+    return outcome is not None and outcome.winner is None
 
 
 def eval(board: chess.Board):
-    if board.is_checkmate():
-        return -MATE if board.turn == chess.WHITE else MATE
-    if board.is_stalemate() or board.is_insufficient_material():
+    outcome = board.outcome()
+    if outcome is None:
+        return static_eval(board)
+    if outcome.winner is None:
         return 0
-    return static_eval(board)
+    return MATE if outcome.winner == chess.WHITE else -MATE
