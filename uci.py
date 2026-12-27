@@ -1,7 +1,7 @@
 """Line-oriented UCI adapter for MishoBot."""
 
 import sys
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 import chess
 
@@ -75,10 +75,11 @@ class UCIEngine:
         self.use_book = True
         self.worker = None
         self.cancel = Event()
+        self.output_lock = Lock()
 
-    @staticmethod
-    def send(message):
-        print(message, flush=True)
+    def send(self, message):
+        with self.output_lock:
+            print(message, flush=True)
 
     def stop(self):
         if self.worker is not None:

@@ -5,7 +5,7 @@ from unittest.mock import patch
 import chess
 
 from evaluate import MATE, static_eval
-from search import BOOK, INF, book_move, minimax, search
+from search import BOOK, INF, Search, book_move, minimax, search
 
 
 class SearchTests(unittest.TestCase):
@@ -92,3 +92,26 @@ class SearchTests(unittest.TestCase):
     def test_bundled_book(self):
         board = chess.Board()
         self.assertIn(book_move(board), board.legal_moves)
+
+    def test_table_reuses_score_and_preserves_legal_variation(self):
+        board = chess.Board()
+        engine = Search(None, threading.Event(), None)
+        first = engine.visit(board, 2, -INF, INF, 0, ())
+        nodes = engine.nodes
+        self.assertEqual(engine.visit(board, 2, -INF, INF, 0, ()), first)
+        self.assertEqual(engine.nodes, nodes + 1)
+
+    def test_repetition_inside_search(self):
+        board = chess.Board()
+        for move in ["g1f3", "g8f6", "f3g1", "f6g8"] * 2:
+            board.push_uci(move)
+        engine = Search(None, threading.Event(), None)
+        self.assertEqual(engine.visit(board, 2, -INF, INF, 1, ()), (0, ()))
+        self.assertEqual(len(board.move_stack), 8)
+
+    def test_mate_precedes_fifty_move_draw(self):
+        board = chess.Board("7k/5Q2/6K1/8/8/8/8/8 w - - 99 80")
+        result = search(board, max_depth=1)
+        self.assertEqual(result.score, MATE - 1)
+        board.push(result.move)
+        self.assertTrue(board.is_checkmate())
