@@ -9,6 +9,7 @@ from typing import Callable, Optional
 import chess
 import chess.polyglot
 
+import native_backend
 from evaluate import MATE, mg_value, static_eval
 
 BOOK = Path(__file__).resolve().parent / "books" / "human.bin"
@@ -186,6 +187,11 @@ def search(board: chess.Board, *, seconds: Optional[float] = 5.0,
         move = book_move(board)
         if move:
             return Result(move, 0, 0, 0, monotonic() - engine.start, (move,))
+
+    if native_backend.available and type(board) is chess.Board and not board.chess960 and board.is_valid():
+        result = native_backend.run(board, engine, min(max_depth, MAX_DEPTH), report, Result)
+        if result is not None:
+            return result
 
     move = next(board.generate_legal_moves())
     score, depth, pv = 0, 0, (move,)
